@@ -77,6 +77,7 @@ def captions(page, settings, layout):
     toggle(page, form, "Keep on top", "overlay_on_top")
     toggle(page, form, "Show transcript", "transcript_visible")
     toggle(page, form, "Show translation", "translation_visible")
+    toggle(page, form, "Show pronunciation (romaji)", "caption_pronunciation_visible")
 
 
 def translation(page, settings, layout, *, captions=False):

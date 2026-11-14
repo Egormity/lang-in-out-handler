@@ -76,7 +76,7 @@ def test_start_stop_and_finishing_follow_controller_state(qtbot):
     overlay.stop_button.click()
     assert stopped.count() == 1
     overlay.set_capture_state("finishing", pending=3)
-    assert overlay.stop_button.text() == "Finishing…"
+    assert overlay.stop_button.accessibleName() == "Finishing captions"
     assert not overlay.stop_button.isEnabled()
     assert "3" in overlay.stop_button.toolTip()
     overlay.stop_button.click()
@@ -90,8 +90,10 @@ def test_start_stop_and_finishing_follow_controller_state(qtbot):
 def test_language_headers_emit_scoped_patches_and_refresh_without_feedback(qtbot):
     overlay = make_overlay(qtbot)
     changed = QSignalSpy(overlay.options_changed)
-    assert overlay.source_language.parentWidget() is overlay.transcript
-    assert overlay.target.parentWidget() is overlay.translation
+    assert overlay.source_language.parentWidget() is overlay.source_controls
+    assert overlay.target.parentWidget() is overlay.translation_controls
+    assert overlay.header.isAncestorOf(overlay.source_language)
+    assert overlay.header.isAncestorOf(overlay.target)
     assert overlay.transcript.heading.isHidden() and overlay.translation.heading.isHidden()
     assert not overlay.source_language.isEditable() and not overlay.target.isEditable()
     assert overlay.source_language.width() <= 160 and overlay.target.width() <= 160

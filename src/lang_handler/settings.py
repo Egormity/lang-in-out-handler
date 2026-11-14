@@ -51,6 +51,7 @@ class Settings:
     translation_enabled: bool = True
     transcript_visible: bool = True
     translation_visible: bool = True
+    caption_pronunciation_visible: bool = False
     input_delivery: str = "copy_and_paste"
     microphone_source: str = ""
     output_source: str = ""

@@ -161,4 +161,6 @@ class CapturePage(QWidget):
         if self.translations:
             self.results.setVisible(settings.transcript_visible)
             self.translations.setVisible(settings.translation_visible)
+            self.results.set_pronunciation_visible(settings.caption_pronunciation_visible)
+            self.translations.set_pronunciation_visible(settings.caption_pronunciation_visible)
             select_language(self.target, settings.target_language)

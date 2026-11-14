@@ -8,6 +8,7 @@ from .text_edit import GrowingTextEdit
 class PronunciationGuide(QWidget):
     def __init__(self):
         super().__init__()
+        self._display_visible = True
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 4, 0, 0)
@@ -21,4 +22,12 @@ class PronunciationGuide(QWidget):
 
     def set_text(self, text):
         self.text.setPlainText(text)
-        self.setVisible(bool(text.strip()))
+        self._update_visibility()
+
+    def set_display_visible(self, visible: bool):
+        """Keep a display preference across new text without deleting the guide."""
+        self._display_visible = bool(visible)
+        self._update_visibility()
+
+    def _update_visibility(self):
+        self.setVisible(self._display_visible and bool(self.text.toPlainText().strip()))

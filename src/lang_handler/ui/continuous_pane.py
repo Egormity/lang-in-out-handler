@@ -12,8 +12,8 @@ from .common import TextPane
 class ContinuousPane(TextPane):
     content_changed = Signal()
 
-    def __init__(self, title, placeholder, *, compact=False):
-        super().__init__(title, placeholder)
+    def __init__(self, title, placeholder, *, compact=False, audio_class=None):
+        super().__init__(title, placeholder, audio_class=audio_class)
         self.text.textChanged.connect(self.content_changed)
         self._fragments = OrderedDict()
         self._anonymous = 0

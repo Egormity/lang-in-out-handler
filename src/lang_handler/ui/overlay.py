@@ -1,15 +1,15 @@
 """A compact, pinnable pair of continuous caption documents."""
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QSplitter, QVBoxLayout
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QSplitter, QVBoxLayout, QWidget
 
 from ..results import TranslationResult
 from ..window_pin import WindowPin
-from .common import button, label, language_value
+from .caption_audio import CaptionAudio
+from .common import label, language_value
 from .continuous_pane import ContinuousPane
 from .icons import icon_button
 from .language_selectors import (
-    replace_pane_heading,
     select_language,
     source_language_selector,
     target_language_selector,
@@ -34,13 +34,16 @@ class CaptionOverlay(TranslucentWindow):
         self.setWindowFlags(Qt.WindowType.Tool)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.setStyleSheet(STYLE + TRANSLUCENT_CONTENT_STYLE)
-        self.resize(850, 310)
-        self.setMinimumSize(460, 230)
+        self.resize(850, 210)
+        self.setMinimumSize(460, 130)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(12, 6, 12, 8)
-        layout.setSpacing(4)
-        toolbar = QHBoxLayout()
-        toolbar.addWidget(label("Captions", True), 1)
+        layout.setContentsMargins(6, 2, 6, 4)
+        layout.setSpacing(0)
+        self.header = QWidget()
+        toolbar = QHBoxLayout(self.header)
+        toolbar.setContentsMargins(0, 0, 0, 0)
+        toolbar.setSpacing(2)
+        layout.addWidget(self.header)
         self.stop_audio_button = icon_button("stop", "Stop audio")
         self.stop_audio_button.clicked.connect(self.speech_stop_requested)
         self.stop_audio_button.hide()
@@ -48,37 +51,35 @@ class CaptionOverlay(TranslucentWindow):
         self.clear_button.clicked.connect(self.clear)
         self.hide_button = icon_button("close", "Hide captions")
         self.hide_button.clicked.connect(self.hide)
-        self.start_button = button("Start")
-        self.start_button.setObjectName("quiet")
-        self.start_button.setAccessibleName("Start captions")
+        self.start_button = icon_button("play", "Start captions")
         self.start_button.clicked.connect(self.start_requested)
-        self.stop_button = button("Stop")
-        self.stop_button.setObjectName("quiet")
-        self.stop_button.setAccessibleName("Stop captions")
+        self.stop_button = icon_button("stop", "Stop captions")
         self.stop_button.clicked.connect(self.stop_requested)
-        for control in (self.stop_audio_button, self.clear_button, self.start_button,
-                        self.stop_button, self.hide_button):
-            toolbar.addWidget(control)
-        layout.addLayout(toolbar)
         self.pin_status = label("", True)
         self.pin_status.hide()
         layout.addWidget(self.pin_status)
         self.splitter = QSplitter()
         self.splitter.setChildrenCollapsible(False)
-        self.transcript = ContinuousPane("Transcript", "Captions appear here.", compact=True)
-        self.translation = ContinuousPane("Translation", "", compact=True)
+        self.transcript = ContinuousPane(
+            "Transcript", "Captions appear here.", compact=True, audio_class=CaptionAudio
+        )
+        self.translation = ContinuousPane("Translation", "", compact=True, audio_class=CaptionAudio)
         self.source_language = source_language_selector(settings.output_language)
-        self.source_language.setFixedWidth(160)
         self.source_language.currentIndexChanged.connect(
             lambda: self.options_changed.emit({"output_language": language_value(self.source_language)})
         )
         self.target = target_language_selector(settings.target_language)
-        self.target.setFixedWidth(160)
         self.target.currentTextChanged.connect(
             lambda value: self.options_changed.emit({"target_language": value})
         )
-        replace_pane_heading(self.transcript, self.source_language)
-        replace_pane_heading(self.translation, self.target)
+        self.source_controls = self._header_controls(self.transcript, self.source_language)
+        self.translation_controls = self._header_controls(self.translation, self.target)
+        toolbar.addWidget(self.source_controls, 1)
+        toolbar.addWidget(self.translation_controls, 1)
+        for control in (self.stop_audio_button, self.clear_button, self.start_button,
+                        self.stop_button, self.hide_button):
+            control.setFixedSize(30, 30)
+            toolbar.addWidget(control)
         for pane in (self.transcript, self.translation):
             pane.speech_requested.connect(self.speech_requested)
             pane.audio_requested.connect(self.audio_requested)
@@ -98,6 +99,29 @@ class CaptionOverlay(TranslucentWindow):
         self.set_capture_state("idle")
         self.update_settings(settings)
 
+    def _header_controls(self, pane, selector):
+        pane.layout().removeWidget(pane.heading)
+        pane.heading.hide()
+        pane.layout().removeItem(pane.actions)
+        pane.actions.removeWidget(pane.copy)
+        pane.actions.removeWidget(pane.audio)
+        pane.layout().setContentsMargins(0, 0, 0, 0)
+        pane.layout().setSpacing(0)
+        selector.setMinimumWidth(90)
+        selector.setMaximumWidth(160)
+        selector.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        selector.setStyleSheet("QComboBox#paneLanguage { padding-right: 0; }")
+        pane.copy.setFixedSize(30, 30)
+        group = QWidget()
+        row = QHBoxLayout(group)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(0)
+        row.addWidget(selector, 1)
+        row.addWidget(pane.copy)
+        row.addWidget(pane.audio)
+        row.addStretch()
+        return group
+
     def _pin_message(self, message):
         self.pin_status.setText(message)
         self.pin_status.setVisible(bool(message))
@@ -110,6 +134,8 @@ class CaptionOverlay(TranslucentWindow):
         self.settings = settings
         self.transcript.setVisible(settings.transcript_visible)
         self.translation.setVisible(settings.translation_visible)
+        self.source_controls.setVisible(settings.transcript_visible)
+        self.translation_controls.setVisible(settings.translation_visible)
         select_language(self.source_language, settings.output_language, source=True)
         select_language(self.target, settings.target_language)
         visible = settings.transcript_visible or settings.translation_visible
@@ -118,6 +144,7 @@ class CaptionOverlay(TranslucentWindow):
         self.set_background_opacity(settings.overlay_opacity)
         for pane in (self.transcript, self.translation):
             pane.set_text_size(settings.font_size)
+            pane.set_pronunciation_visible(settings.caption_pronunciation_visible)
         if not self.pin_control.verified or self.pin_control.desired != settings.overlay_on_top:
             self.pin_control.request(settings.overlay_on_top)
 
@@ -130,7 +157,6 @@ class CaptionOverlay(TranslucentWindow):
         self.start_button.setEnabled(state == "idle")
         self.stop_button.setVisible(state != "idle")
         self.stop_button.setEnabled(state == "recording")
-        self.stop_button.setText("Finishing…" if state == "finishing" else "Stop")
         self.stop_button.setAccessibleName("Finishing captions" if state == "finishing" else "Stop captions")
         self.stop_button.setToolTip(
             f"Finishing {self.pending} pending request(s)." if state == "finishing" and self.pending

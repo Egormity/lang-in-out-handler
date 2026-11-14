@@ -124,7 +124,7 @@ class TextPane(QWidget):
     speech_requested = Signal(str)
     audio_requested = Signal(str, object)
 
-    def __init__(self, title: str, placeholder: str, read_only: bool = True):
+    def __init__(self, title: str, placeholder: str, read_only: bool = True, *, audio_class=None):
         super().__init__()
         self.setObjectName("textPane")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
@@ -161,7 +161,7 @@ class TextPane(QWidget):
         self.actions.setSpacing(4)
         self.actions.addStretch()
         self.copy = CopyButton(f"Copy {title.lower()}", self.text.toPlainText)
-        self.audio = InlineAudio()
+        self.audio = (audio_class or InlineAudio)()
         self.speak = self.audio.speak
         self.speak.setAccessibleName(f"Speak {title.lower()}")
         self.speak.setToolTip("Read selected text, or the whole pane.")
@@ -193,6 +193,9 @@ class TextPane(QWidget):
 
     def set_pronunciation(self, text: str):
         self.pronunciation.set_text(text)
+
+    def set_pronunciation_visible(self, visible: bool):
+        self.pronunciation.set_display_visible(visible)
 
     def add_action(self, text: str) -> QPushButton:
         action = button(text)

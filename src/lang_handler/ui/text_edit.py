@@ -2,7 +2,7 @@
 
 import math
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, Qt
 from PySide6.QtWidgets import QPlainTextEdit
 
 
@@ -20,11 +20,32 @@ class GrowingTextEdit(QPlainTextEdit):
         if self._sizing:
             return
         self._sizing = True
-        lines = max(1, self.document().documentLayout().documentSize().height())
-        height = math.ceil(lines * self.fontMetrics().lineSpacing() + 18)
-        self.setFixedHeight(max(self.minimum, min(16_000_000, height)))
-        self._sizing = False
+        try:
+            document = self.document()
+            layout = document.documentLayout()
+            # QPlainTextDocumentLayout.documentSize().height() counts lines,
+            # not pixels. Font fallback (especially CJK) can make those lines
+            # taller than this widget's primary font metrics.
+            height = document.documentMargin()
+            block = document.begin()
+            while block.isValid():
+                layout.ensureBlockLayout(block)
+                height += layout.blockBoundingRect(block).height()
+                block = block.next()
+            # Block bounds include the final bottom document margin. Add the
+            # viewport's frame/style padding, measured rather than assumed.
+            # Qt's scrollbar range treats an exact bottom edge as overflowing.
+            height += self.height() - self.viewport().height() + 1
+            self.setFixedHeight(max(self.minimum, min(16_000_000, math.ceil(height))))
+        finally:
+            self._sizing = False
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self.fit_content()
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() in (QEvent.Type.FontChange, QEvent.Type.ApplicationFontChange,
+                            QEvent.Type.StyleChange):
+            self.fit_content()
