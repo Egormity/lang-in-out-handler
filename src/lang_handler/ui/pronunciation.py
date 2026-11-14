@@ -2,6 +2,7 @@
 
 from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QWidget
 
+from .document_edit import replace_changed_text
 from .text_edit import GrowingTextEdit
 
 
@@ -21,7 +22,7 @@ class PronunciationGuide(QWidget):
         self.hide()
 
     def set_text(self, text):
-        self.text.setPlainText(text)
+        replace_changed_text(self.text, text)
         self._update_visibility()
 
     def set_display_visible(self, visible: bool):

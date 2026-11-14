@@ -3,6 +3,7 @@
 import sqlite3
 import subprocess
 import sys
+from contextlib import ExitStack
 from copy import deepcopy
 from dataclasses import replace
 from uuid import uuid4
@@ -42,6 +43,7 @@ class Controller(QObject):
         self.capture_active = {"input": False, "output": False}
         self.capture_stopping = {"input": False, "output": False}
         self.capture_errors = {"input": "", "output": ""}
+        self.translation_status_message = ""
         self.capture_phases = {"input": "idle", "output": "idle"}
         self.caption_history = {}
         self.history_sessions = {}
@@ -62,6 +64,7 @@ class Controller(QObject):
         self.pipeline.source_ready.connect(self.remember_segment)
         self.pipeline.source_revised.connect(self.revise_caption_source)
         self.pipeline.error.connect(self._pipeline_error)
+        self.pipeline.translation_status.connect(self._translation_status)
         self.pipeline.pending_changed.connect(self._pending)
         window.capture_requested.connect(self.start)
         window.stop_requested.connect(self.stop)
@@ -247,6 +250,8 @@ class Controller(QObject):
             self.refresh_capture_state(mode)
             return
         self.capture_stopping[mode] = True
+        if mode == "output":
+            self.pipeline.capture_stopped()
         self.refresh_capture_state(mode, report=True)
         self.captures[mode].stop()
         # A test/device implementation can emit stopped synchronously. Never
@@ -255,12 +260,16 @@ class Controller(QObject):
 
     def _started(self, mode):
         if self.capture_active[mode] and not self.capture_stopping[mode]:
+            if mode == "output":
+                self.pipeline.capture_started()
             self.refresh_capture_state(mode)
 
     def _stopped(self, mode):
         self.capture_active[mode] = False
         self.capture_stopping[mode] = False
         self.accept_audio[mode] = False
+        if mode == "output":
+            self.pipeline.capture_stopped()
         self.refresh_capture_state(mode, report=True)
 
     def _capture_error(self, mode, message):
@@ -308,29 +317,41 @@ class Controller(QObject):
         self.refresh_history()
 
     def revise_caption_source(self, segment_id, text):
-        for source, translated in (
-            (self.window.pages["output"].results, self.window.pages["output"].translations),
-            (self.overlay.transcript, self.overlay.translation),
-        ):
-            if source.revise(segment_id, text):
-                translated.upsert(segment_id, "", "")
+        # Keep the last completed translation readable while a newer source
+        # revision waits for its replacement. Network delays must not blank it.
+        for source in (self.window.pages["output"].results, self.overlay.transcript):
+            source.revise(segment_id, text)
         record_id = self.caption_history.get(segment_id)
         if record_id is not None:
             self.store.update_history_source(record_id, text)
         self.refresh_history()
 
     def _revisions(self, revisions):
-        for revision in revisions:
-            result = revision.result
-            self.window.annotate_translation("output", revision.segment_id, result)
-            self.overlay.annotate_translation(revision.segment_id, result)
-            record_id = self.caption_history.get(revision.segment_id)
-            if record_id is not None:
-                self.store.update_history_translation(
-                    record_id, result.translation, result.source_pronunciation,
-                    result.translation_pronunciation,
-                )
+        page = self.window.pages["output"]
+        # A provider may move words between fragments or put a whole passage
+        # under one anchor. Display the final revision set in a single update.
+        with ExitStack() as batch:
+            for pane in (page.results, page.translations, self.overlay.transcript, self.overlay.translation):
+                batch.enter_context(pane.batch_update())
+            for revision in revisions:
+                result = revision.result
+                self.window.annotate_translation("output", revision.segment_id, result)
+                self.overlay.annotate_translation(revision.segment_id, result)
+                record_id = self.caption_history.get(revision.segment_id)
+                if record_id is not None:
+                    self.store.update_history_translation(
+                        record_id, result.translation, result.source_pronunciation,
+                        result.translation_pronunciation,
+                    )
         self.refresh_history()
+
+    def _translation_status(self, message):
+        if message == self.translation_status_message:
+            return
+        self.translation_status_message = message
+        self.refresh_capture_state("output")
+        if message:
+            self.status(message)
 
     def _pending(self, mode, count):
         if mode in self.captures:
@@ -351,7 +372,9 @@ class Controller(QObject):
         if mode == "output":
             self.overlay.set_capture_state(state, pending)
             if self.capture_errors[mode]:
-                self.overlay.set_status(self.capture_errors[mode])
+                self.overlay.set_status(self.capture_errors[mode], warning=True)
+            elif self.translation_status_message:
+                self.overlay.set_status(self.translation_status_message, warning=True)
             elif importing:
                 self.overlay.set_status("Transcribing audio file…")
             else:

@@ -8,11 +8,12 @@ from PySide6.QtCore import QObject, Signal
 
 from .api import OpenAIService
 from .caption_recognition import GrowingCaptionWindow
+from .caption_translation import CaptionTranslations
 from .errors import ServiceError
 from .file_transcription import transcribe_file_once
 from .google_api import GoogleService
 from .jobs import Jobs
-from .translation_context import next_context, translation_configuration
+from .translation_context import translation_configuration
 
 
 class CaptionPipeline(QObject):
@@ -22,6 +23,7 @@ class CaptionPipeline(QObject):
     revisions = Signal(object)
     error = Signal(str, str)
     pending_changed = Signal(str, int)
+    translation_status = Signal(str)
 
     def __init__(self, jobs: Jobs, parent=None):
         super().__init__(parent)
@@ -30,9 +32,6 @@ class CaptionPipeline(QObject):
         self.busy = {mode: False for mode in self.queues}
         self.generations = {mode: 0 for mode in self.queues}
         self._segment_ids = count(1)
-        self.context = []
-        self.untranslated = set()
-        self.context_signature = None
         self.translation_settings = None
         self.closed = False
         self.recognizer = GrowingCaptionWindow(self.allocate_segment_id)
@@ -40,6 +39,34 @@ class CaptionPipeline(QObject):
         self._recognition_epoch = 0
         self._published_block = None
         self._published_text = ""
+        self.translations = CaptionTranslations(jobs, self._translation_service, self)
+        self.queues["translation"] = self.translations.queue
+        self.translations.revisions.connect(self.revisions)
+        self.translations.status.connect(self.translation_status)
+        self.translations.changed.connect(self._translation_changed)
+
+    @property
+    def context(self):
+        return self.translations.context
+
+    @property
+    def untranslated(self):
+        return self.translations.untranslated
+
+    def _translation_service(self, settings, key):
+        return (GoogleService(proxy=settings.api_proxy_url or None)
+                if settings.translation_provider == "google" else
+                OpenAIService(key, proxy=settings.api_proxy_url or None))
+
+    def _translation_changed(self):
+        self.busy["translation"] = self.translations.busy
+        self._notify("output")
+
+    def capture_started(self):
+        self.translations.capture_started()
+
+    def capture_stopped(self):
+        self.translations.capture_stopped()
 
     def update_settings(self, settings):
         previous = self.translation_settings
@@ -85,10 +112,7 @@ class CaptionPipeline(QObject):
 
     def _reset_context(self, signature=None):
         self.generations["translation"] += 1
-        self.queues["translation"].clear()
-        self.context.clear()
-        self.untranslated.clear()
-        self.context_signature = signature
+        self.translations.reset(signature)
 
     def _reset_recognition(self):
         self._recognition_epoch += 1
@@ -207,75 +231,7 @@ class CaptionPipeline(QObject):
         self.jobs.submit(work, success, failure, finished=done)
 
     def _schedule_revision(self, segment_id, text, settings, key):
-        settings = self.translation_settings or settings
-        signature = (*translation_configuration(settings),
-                     key if settings.translation_provider == "openai" else "")
-        if signature != self.context_signature:
-            self._reset_context(signature)
-        if not settings.translation_enabled:
-            return
-        recent = next_context(self.context, (segment_id, text), settings.translation_provider)
-        if recent == self.context:
-            return
-        retained_ids = {item[0] for item in recent}
-        if self.untranslated - retained_ids:
-            # Coalescing must not silently skip a source that was never translated.
-            self.abort("output")
-            self.error.emit(
-                "output",
-                "Caption translation is falling behind. Capture stopped; all recognized text is saved. Increase chunk duration or choose a faster translation model.",
-            )
-            return
-        self.context = recent
-        self.untranslated.add(segment_id)
-        # One active call plus one newest snapshot; superseded snapshots cost no requests.
-        self.queues["translation"].clear()
-        self.queues["translation"].append((list(recent), settings, key))
-        self._translate()
-        self._notify("output")
-
-    def _translate(self):
-        mode = "translation"
-        if self.closed or self.busy[mode] or not self.queues[mode]:
-            return
-        self.busy[mode] = True
-        segments, settings, key = self.queues[mode].popleft()
-        generation = self.generations[mode]
-
-        def current_sources():
-            current = dict(self.context)
-            return all(current.get(segment_id) == text for segment_id, text in segments)
-
-        def work(cancel, progress):
-            google = settings.translation_provider == "google"
-            service = (GoogleService(proxy=settings.api_proxy_url or None) if google else
-                       OpenAIService(key, proxy=settings.api_proxy_url or None))
-            try:
-                if google:
-                    return service.revise_translation(segments, settings.target_language)
-                return service.revise_captions(
-                    segments, settings.translation_model, settings.target_language,
-                    settings.translation_instructions, settings.translation_reasoning,
-                )
-            finally:
-                service.close()
-
-        def success(revisions):
-            if generation == self.generations[mode] and not self.closed and current_sources():
-                self.untranslated.difference_update(item.segment_id for item in revisions)
-                self.revisions.emit(revisions)
-
-        def failed(message):
-            if generation == self.generations[mode] and not self.closed and current_sources():
-                self.abort("output")
-                self.error.emit("output", "Translation: " + message)
-
-        def done():
-            self.busy[mode] = False
-            self._translate()
-            self._notify("output")
-
-        self.jobs.submit(work, success, failed, finished=done)
+        self.translations.schedule(segment_id, text, self.translation_settings or settings, key)
 
     def shutdown(self):
         if self.closed:

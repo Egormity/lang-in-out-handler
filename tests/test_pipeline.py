@@ -127,7 +127,7 @@ def test_recent_context_drops_only_already_translated_sources(pipeline, qtbot, m
     assert not pipeline.untranslated
 
 
-def test_translation_overload_preserves_all_recognition_and_reports_error(pipeline, qtbot, monkeypatch):
+def test_slow_translation_retains_coverage_without_stopping_recognition(pipeline, qtbot, monkeypatch):
     started, release = threading.Event(), threading.Event()
     saved, errors, revisions = [], [], []
 
@@ -148,12 +148,12 @@ def test_translation_overload_preserves_all_recognition_and_reports_error(pipeli
             pipeline.enqueue("output", str(index).encode(), Settings(translation_provider="openai", output_context_seconds=0), "key")
             qtbot.waitUntil(lambda expected=index: len(saved) == expected)
         assert len(saved) == 7
-        assert len(errors) == 1
-        assert "falling behind" in errors[0][1]
-        assert not pipeline.queues["translation"]
+        assert not errors
+        assert pipeline.queues["translation"]
         release.set()
         qtbot.waitUntil(lambda: drained(pipeline))
-        assert revisions == []
+        assert {item.segment_id for batch in revisions for item in batch} == set(range(1, 8))
+        assert not pipeline.untranslated
     finally:
         release.set()
 
@@ -214,7 +214,7 @@ def test_cancel_discards_late_revisions_without_duplicating_saved_sources(pipeli
 
 
 def test_translation_failure_keeps_recognition_once(pipeline, qtbot, monkeypatch):
-    saved, errors = [], []
+    saved, errors, statuses = [], [], []
 
     class FailingService(Service):
         def revise_captions(self, segments, *args):
@@ -223,12 +223,14 @@ def test_translation_failure_keeps_recognition_once(pipeline, qtbot, monkeypatch
     monkeypatch.setattr("lang_handler.pipeline.OpenAIService", FailingService)
     pipeline.source_ready.connect(lambda *row: saved.append(row))
     pipeline.error.connect(lambda *row: errors.append(row))
+    pipeline.translation_status.connect(statuses.append)
     pipeline.enqueue("output", b"recognized words", Settings(translation_provider="openai", output_context_seconds=0), "key")
     qtbot.waitUntil(lambda: drained(pipeline))
     pipeline.shutdown()
     assert len(saved) == 1
     assert saved[0][2] == "recognized words"
-    assert "credits" in errors[0][1]
+    assert not errors
+    assert any("credits" in message for message in statuses)
 
 
 def test_context_restarts_for_target_changes_and_translation_toggles(pipeline, qtbot, monkeypatch):

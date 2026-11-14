@@ -76,6 +76,11 @@ class CaptionOverlay(TranslucentWindow):
         self.translation_controls = self._header_controls(self.translation, self.target)
         toolbar.addWidget(self.source_controls, 1)
         toolbar.addWidget(self.translation_controls, 1)
+        self.status_indicator = QLabel()
+        self.status_indicator.setFixedSize(16, 30)
+        self.status_indicator.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.status_indicator.setAccessibleName("Captions ready")
+        toolbar.addWidget(self.status_indicator)
         for control in (self.stop_audio_button, self.clear_button, self.start_button,
                         self.stop_button, self.hide_button):
             control.setFixedSize(30, 30)
@@ -89,11 +94,10 @@ class CaptionOverlay(TranslucentWindow):
         self.empty = label("Choose a visible pane in Caption settings.", True)
         self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.empty, 1)
-        self.status = QLabel()
-        self.status.setWordWrap(True)
-        self.status.setObjectName("muted")
+        # Status remains queryable, but never adds/removes a footer while audio
+        # requests start and finish. The header reserves a fixed indicator slot.
+        self.status = QLabel(self)
         self.status.hide()
-        layout.addWidget(self.status)
         self.pin_control = WindowPin(self)
         self.pin_control.message.connect(self._pin_message)
         self.set_capture_state("idle")
@@ -175,9 +179,16 @@ class CaptionOverlay(TranslucentWindow):
         if self.transcript.revise(segment_id, pronunciation=result.source_pronunciation):
             self.translation.upsert(segment_id, result.translation, result.translation_pronunciation)
 
-    def set_status(self, text):
+    def set_status(self, text, *, warning=False):
         self.status.setText(text)
-        self.status.setVisible(text not in ("", "Ready", "Listening…", "Listening to system audio…"))
+        active = text not in ("", "Ready", "Listening…", "Listening to system audio…")
+        self.status_indicator.setText("!" if active and warning else "…" if active else "")
+        self.status_indicator.setToolTip(text)
+        self.status_indicator.setAccessibleName(text if active else "Captions ready")
+        self.status_indicator.setStyleSheet(
+            "color: #e5bd78; background: transparent;" if warning else
+            "color: #99a59e; background: transparent;"
+        )
 
     def set_speech_active(self, active):
         self.stop_audio_button.setVisible(active)

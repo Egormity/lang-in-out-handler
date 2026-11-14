@@ -180,7 +180,7 @@ class TextPane(QWidget):
         self.speech_requested.emit(text)
         self.audio_requested.emit(text, self.audio)
 
-    def _changed(self):
+    def _changed(self, *, reset_pronunciation=True):
         text = self.text.toPlainText()
         if text != self._audio_text:
             self.audio.reset()
@@ -189,7 +189,8 @@ class TextPane(QWidget):
         self.copy.setEnabled(has_text)
         self.copy.reset_feedback()
         self.speak.setEnabled(has_text)
-        self.pronunciation.set_text("")
+        if reset_pronunciation:
+            self.pronunciation.set_text("")
 
     def set_pronunciation(self, text: str):
         self.pronunciation.set_text(text)

@@ -1,12 +1,15 @@
 """One flowing text document backed by individually revisable audio fragments."""
 
 from collections import OrderedDict
+from contextlib import contextmanager
 
 from PySide6.QtCore import Signal
-from PySide6.QtGui import QTextCursor
 
+from ..caption_paragraphs import format_caption_paragraphs
 from ..text_utils import flowing_text
 from .common import TextPane
+from .document_edit import replace_changed_text
+from .document_scroll import DocumentScroll
 
 
 class ContinuousPane(TextPane):
@@ -17,9 +20,12 @@ class ContinuousPane(TextPane):
         self.text.textChanged.connect(self.content_changed)
         self._fragments = OrderedDict()
         self._anonymous = 0
-        self._following = True
-        self.scroll.verticalScrollBar().rangeChanged.connect(self._range_changed)
-        self.scroll.verticalScrollBar().valueChanged.connect(self._position_changed)
+        self._batch_depth = 0
+        self._dirty = False
+        self._rendering = False
+        self._raw_text = ""
+        self.copy.text_provider = self.toPlainText
+        self._scrolling = DocumentScroll(self)
         if compact:
             self.layout().setContentsMargins(4, 2, 4, 2)
             self.text.minimum = 48
@@ -58,42 +64,50 @@ class ContinuousPane(TextPane):
         return self.revise(segment_id, text, pronunciation)
 
     def _render(self):
+        if self._batch_depth:
+            self._dirty = True
+            return
         text = flowing_text(part[0] for part in self._fragments.values())
         pronunciation = flowing_text(part[1] for part in self._fragments.values())
-        cursor = self.text.textCursor()
-        anchor, position = cursor.anchor(), cursor.position()
-        scrollbar = self.scroll.verticalScrollBar()
-        scroll_position, following = scrollbar.value(), self._following
-        if text != self.text.toPlainText():
-            self.text.setPlainText(text)
-            cursor = self.text.textCursor()
-            limit = self.text.document().characterCount() - 1
-            cursor.setPosition(min(anchor, limit))
-            cursor.setPosition(min(position, limit), QTextCursor.MoveMode.KeepAnchor)
-            self.text.setTextCursor(cursor)
-        self.set_pronunciation(pronunciation)
-        self._following = following
-        if following:
-            scrollbar.setValue(scrollbar.maximum())
-        else:
-            scrollbar.setValue(scroll_position)
+        with self._scrolling.update():
+            self._rendering = True
+            try:
+                self._raw_text = text
+                replace_changed_text(self.text, format_caption_paragraphs(text))
+                self.set_pronunciation(pronunciation)
+            finally:
+                self._rendering = False
 
-    def _range_changed(self, minimum, maximum):
-        if self._following:
-            self.scroll.verticalScrollBar().setValue(maximum)
+    def _changed(self):
+        super()._changed(reset_pronunciation=not getattr(self, "_rendering", False))
 
-    def _position_changed(self, position):
-        self._following = position >= self.scroll.verticalScrollBar().maximum() - 4
+    @contextmanager
+    def batch_update(self):
+        """Publish a group of fragment revisions as one coherent document edit."""
+        self._batch_depth += 1
+        try:
+            yield self
+        finally:
+            self._batch_depth -= 1
+            if not self._batch_depth and self._dirty:
+                self._dirty = False
+                self._render()
 
     def clear(self):
         self._fragments.clear()
-        self.text.clear()
-        self.set_pronunciation("")
-        self._following = True
+        self._scrolling.reset()
+        self._render()
 
     def toPlainText(self):
-        return self.text.toPlainText()
+        return self._raw_text
+
+    def _request_audio(self):
+        text = (self.text.textCursor().selectedText().replace("\u2029", "\n")
+                or self.toPlainText())
+        self.speech_requested.emit(text)
+        self.audio_requested.emit(text, self.audio)
 
     def set_text_size(self, pixels):
-        self.text.setStyleSheet(f"font-size: {pixels}px;")
-        self.text.fit_content()
+        with self._scrolling.update():
+            self.text.setStyleSheet(f"font-size: {pixels}px;")
+            self.text.fit_content()

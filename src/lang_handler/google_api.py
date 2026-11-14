@@ -7,7 +7,7 @@ not a supported Google Cloud SDK; failures never trigger a provider fallback.
 import httpx
 
 from .caption_context import validate_segments
-from .errors import ServiceError
+from .errors import RetryableServiceError, ServiceError
 from .google_inputs import GOOGLE_TRANSLATION_MAX_CHARS, handwriting_payload, language_code
 from .google_results import handwriting_candidates, translation_result
 from .ink import InkSnapshot
@@ -56,9 +56,9 @@ class GoogleService:
             if response.status_code in (401, 403):
                 raise ServiceError("Google denied this request. Check your network or choose another provider.")
             if response.status_code == 429:
-                raise ServiceError("Google is limiting requests. Wait briefly before trying again.")
-            if response.status_code >= 500:
-                raise ServiceError("Google is temporarily unavailable. Try again later.")
+                raise RetryableServiceError("Google is limiting requests. Wait briefly before trying again.")
+            if 500 <= response.status_code < 600:
+                raise RetryableServiceError("Google is temporarily unavailable. Try again later.")
             if 300 <= response.status_code < 400:
                 raise ServiceError("Google redirected this request to an unsupported page. Try again later.")
             if response.status_code != 200:
@@ -72,7 +72,9 @@ class GoogleService:
         except ServiceError:
             raise
         except httpx.TimeoutException:
-            raise ServiceError("The Google request timed out. Check your connection and try again.") from None
+            raise RetryableServiceError("The Google request timed out. Check your connection and try again.") from None
+        except (httpx.NetworkError, httpx.ProxyError, httpx.RemoteProtocolError):
+            raise RetryableServiceError("Cannot connect to Google. Check your connection and proxy settings.") from None
         except httpx.RequestError:
             raise ServiceError("Cannot connect to Google. Check your connection and proxy settings.") from None
         except Exception:  # noqa: BLE001 - proxy and HTTP errors must not expose private request data
