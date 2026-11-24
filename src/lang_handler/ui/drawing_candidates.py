@@ -74,17 +74,24 @@ class DrawingCandidates(QWidget):
         self.rows_layout.insertWidget(0, self.empty)
 
     def set_items(self, items: list[str]):
-        self.clear()
-        self.items = list(items)
-        if not self.items:
-            self.empty.setText("No readable handwriting found.")
-        self.empty.setVisible(not self.items)
-        for index, text in enumerate(self.items, 1):
-            row = CandidateRow(text, index)
-            row.speech_requested.connect(self.speech_requested)
-            row.audio_requested.connect(self.audio_requested)
-            self.rows.append(row)
-            self.rows_layout.insertWidget(len(self.rows) - 1, row)
+        layout = self.layout()
+        # Publish the new layout as a batch so the outer scroll area keeps its range.
+        layout.setEnabled(False)
+        try:
+            self.clear()
+            self.items = list(items)
+            if not self.items:
+                self.empty.setText("No readable handwriting found.")
+            self.empty.setVisible(not self.items)
+            for index, text in enumerate(self.items, 1):
+                row = CandidateRow(text, index)
+                row.speech_requested.connect(self.speech_requested)
+                row.audio_requested.connect(self.audio_requested)
+                self.rows.append(row)
+                self.rows_layout.addWidget(row)
+                row.show()
+        finally:
+            layout.setEnabled(True)
 
     def clear(self):
         self.items = []

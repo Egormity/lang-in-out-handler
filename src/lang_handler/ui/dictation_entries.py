@@ -69,7 +69,6 @@ class DictationEntries(QWidget):
         self.entries = []
         self._segments = {}
         self._anonymous = 0
-        self._following = True
         layout = QVBoxLayout(self)
         layout.setContentsMargins(12, 8, 12, 8)
         layout.setSpacing(8)
@@ -90,9 +89,6 @@ class DictationEntries(QWidget):
         self.rows.addStretch(1)
         self.scroll.setWidget(self.body)
         layout.addWidget(self.scroll, 1)
-        scrollbar = self.scroll.verticalScrollBar()
-        scrollbar.rangeChanged.connect(self._range_changed)
-        scrollbar.valueChanged.connect(self._position_changed)
 
     @property
     def speak(self):
@@ -119,10 +115,19 @@ class DictationEntries(QWidget):
         entry = DictationEntry(text.strip(), pronunciation.strip())
         entry.speech_requested.connect(self.speech_requested)
         entry.audio_requested.connect(self.audio_requested)
+        scrollbar = self.scroll.verticalScrollBar()
+        anchor = self.entries[-1] if self.entries and scrollbar.value() else None
+        anchor_top = anchor.y() if anchor is not None else 0
         self._segments[segment_id] = entry
         self.entries.append(entry)
         self.empty.hide()
-        self.rows.insertWidget(len(self.entries) - 1, entry)
+        self.rows.insertWidget(0, entry)
+        if anchor is not None:
+            # Keep the same text in view while a new result is inserted above it.
+            entry.show()
+            entry.layout().activate()
+            self.rows.activate()
+            scrollbar.setValue(scrollbar.value() + anchor.y() - anchor_top)
         self.content_changed.emit()
 
     def contains(self, segment_id):
@@ -145,15 +150,7 @@ class DictationEntries(QWidget):
         self.entries.clear()
         self._segments.clear()
         self.empty.show()
-        self._following = True
         self.content_changed.emit()
 
     def toPlainText(self):
         return "\n".join(entry.text.toPlainText() for entry in self.entries)
-
-    def _range_changed(self, minimum, maximum):
-        if self._following:
-            self.scroll.verticalScrollBar().setValue(maximum)
-
-    def _position_changed(self, position):
-        self._following = position >= self.scroll.verticalScrollBar().maximum() - 4

@@ -147,17 +147,16 @@ class TranslatePage(QWidget):
     def _update_swap(self):
         has_result = bool(self.result.text.toPlainText().strip())
         languages = self._swap_languages()
-        self.swap_button.setEnabled(has_result and languages is not None)
+        self.swap_button.setEnabled(languages is not None)
         self.swap_button.setToolTip(
-            "Translate some text before swapping." if not has_result else
             "Choose an input and output language before swapping." if languages is None else
-            "Swap languages and texts, then translate."
+            "Swap languages and texts, then translate." if has_result else "Swap languages."
         )
 
     def swap(self):
         patch = self._swap_languages()
         source, translated = self.source.text.toPlainText(), self.result.text.toPlainText()
-        if patch is None or not translated.strip():
+        if patch is None:
             return
         previous = self._request_options(self.settings)
         detected = self._detected_source
@@ -178,13 +177,17 @@ class TranslatePage(QWidget):
                 return
             select_language(self.source_language, patch["translation_source_language"], source=True)
             select_language(self.target, patch["target_language"])
-            self.set_source_text(translated)
-            self.result.text.setPlainText(source)
+            if translated.strip():
+                self.set_source_text(translated)
+                self.result.text.setPlainText(source)
         finally:
             self._swapping = False
             self.timer.stop()
             self._update_swap()
-        self.send()
+        if translated.strip():
+            self.send()
+        else:
+            self._schedule()
 
     def _schedule(self):
         if (not self._swapping and self._automatic_eligible and self.settings.translation_auto_send

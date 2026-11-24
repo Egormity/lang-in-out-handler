@@ -18,6 +18,8 @@ def test_dictation_keeps_each_recognition_separate_while_captions_flow(qtbot, qa
     assert [entry.text.toPlainText() for entry in results.entries] == [
         "first phrase", "second phrase"
     ]
+    assert results.rows.itemAt(0).widget() is results.entries[1]
+    assert results.rows.itemAt(1).widget() is results.entries[0]
     assert results.toPlainText() == "first phrase\nsecond phrase"
     requests = QSignalSpy(window.audio_requested)
     first, second = results.entries
@@ -80,7 +82,12 @@ def test_result_list_keeps_scroll_position_when_reading_older_dictations(qtbot):
         results.append(f"Recognized result {index}", segment_id=index)
     scrollbar = results.scroll.verticalScrollBar()
     qtbot.waitUntil(lambda: scrollbar.maximum() > 200)
+    assert scrollbar.value() == 0
+    previous = results.entries[-1]
     scrollbar.setValue(70)
-    results.append("latest dictation", segment_id=12)
-    qtbot.waitUntil(lambda: results.entries[-1].isVisible())
-    assert scrollbar.value() == 70
+    previous_screen_y = previous.y() - scrollbar.value()
+    results.append("latest dictation " * 40, pronunciation="reading " * 20, segment_id=12)
+    latest = results.entries[-1]
+    qtbot.waitUntil(lambda: latest.height() > 200 and latest.height() > latest.text.height())
+    assert results.rows.itemAt(0).widget() is latest
+    assert previous.y() - scrollbar.value() == previous_screen_y

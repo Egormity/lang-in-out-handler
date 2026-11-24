@@ -152,20 +152,20 @@ class Store:
             return bool(cursor.rowcount)
 
     def list_history(self, limit: int = 100) -> list[dict]:
-        """Return complete sessions; the limit counts entries, never individual chunks."""
+        """Return complete sessions in descending order of their first entry."""
         with self._lock:
             rows = self._db.execute(
                 """
                 WITH recent AS (
-                    SELECT mode, session_id, MIN(id) AS first_id, MAX(id) AS latest_id
+                    SELECT mode, session_id, MIN(id) AS first_id
                     FROM history
                     GROUP BY mode, session_id, CASE WHEN session_id='' THEN id ELSE 0 END
-                    ORDER BY latest_id DESC LIMIT ?
+                    ORDER BY first_id DESC LIMIT ?
                 )
                 SELECT history.* FROM history JOIN recent
                     ON history.mode=recent.mode AND history.session_id=recent.session_id
                     AND (history.session_id<>'' OR history.id=recent.first_id)
-                ORDER BY recent.latest_id DESC, history.id ASC
+                ORDER BY recent.first_id DESC, history.id ASC
                 """,
                 (max(1, min(limit, 10000)),),
             ).fetchall()

@@ -8,7 +8,7 @@ _TEXT_FIELDS = (
 
 
 def combine_sessions(rows) -> list[dict]:
-    """Rows are ordered by newest group, then oldest segment within that group."""
+    """Rows are ordered by newest session start, then segment order within that session."""
     groups = {}
     for row in rows:
         item = dict(row)

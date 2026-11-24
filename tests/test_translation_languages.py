@@ -117,12 +117,38 @@ def test_source_selection_invalidates_running_intent_and_debounces_latest_reques
     assert sent.count() == 1
 
 
-def test_blank_translation_and_custom_unsupported_target_disable_swap(qtbot):
+@pytest.mark.parametrize("text", ["", "こんにちは"])
+def test_explicit_languages_swap_without_a_translation(qtbot, text):
     page = make_page(qtbot, translation_source_language="ja", translation_auto_send=False)
-    assert not page.swap_button.isEnabled()
-    page.source.text.setPlainText("こんにちは")
-    page.result.text.setPlainText("  ")
-    assert not page.swap_button.isEnabled()
+    page.set_source_text(text)
+    manual, auto = QSignalSpy(page.requested), QSignalSpy(page.automatic_requested)
+    changes = QSignalSpy(page.options_changed)
+    assert page.swap_button.isEnabled()
+    assert page.swap_button.toolTip() == "Swap languages."
+    page.swap_button.click()
+    assert changes.count() == 1
+    assert changes.at(0) == [{"translation_source_language": "en", "target_language": "Japanese"}]
+    assert page.source_language.currentText() == "English"
+    assert page.target.currentText() == "Japanese"
+    assert page.source.text.toPlainText() == text
+    assert page.result.text.toPlainText() == ""
+    assert manual.count() == auto.count() == 0
+    assert not page.timer.isActive()
+
+
+def test_swap_without_translation_keeps_automatic_translation_debounced(qtbot):
+    page = make_page(qtbot, translation_source_language="ja", translation_auto_send=True)
+    page.set_source_text("Hello")
+    manual, auto = QSignalSpy(page.requested), QSignalSpy(page.automatic_requested)
+    page.swap_button.click()
+    qtbot.waitUntil(lambda: auto.count() == 1)
+    assert auto.at(0) == ["Hello"]
+    assert manual.count() == 0
+    assert page.settings.translation_source_language == "en"
+
+
+def test_custom_unsupported_target_disables_swap(qtbot):
+    page = make_page(qtbot, translation_source_language="ja", translation_auto_send=False)
     page.apply_settings(replace(page.settings, target_language="Custom language"))
     page.result.text.setPlainText("translated")
     assert not page.swap_button.isEnabled()

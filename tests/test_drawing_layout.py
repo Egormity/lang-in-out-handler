@@ -4,6 +4,7 @@ import wave
 from copy import deepcopy
 
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
+from PySide6.QtTest import QSignalSpy
 from PySide6.QtWidgets import QLabel, QScrollArea
 
 from lang_handler.settings import Settings
@@ -32,14 +33,28 @@ def test_canvas_and_candidates_scroll_together_without_nested_result_scrollbar(q
             assert scroll.widget().isAncestorOf(page.canvas)
             assert scroll.widget().isAncestorOf(page.result)
             qtbot.waitUntil(lambda area=scroll: area.verticalScrollBar().maximum() > 200)
+            final = page.result.rows[-1]
+            qtbot.waitUntil(lambda row=final: row.y() > 0)
             scroll.verticalScrollBar().setValue(0)
             before = page.canvas.mapTo(scroll.viewport(), QPoint()).y()
             scroll.verticalScrollBar().setValue(scroll.verticalScrollBar().maximum())
             assert page.canvas.mapTo(scroll.viewport(), QPoint()).y() < before
-            final = page.result.rows[-1]
             bottom = final.mapTo(scroll.viewport(), final.rect().bottomRight()).y()
             assert bottom < scroll.viewport().height()
             assert not page.result.findChildren(QScrollArea)
+
+            scrollbar = scroll.verticalScrollBar()
+            qtbot.waitUntil(scrollbar.isVisible)
+            width = scroll.viewport().width()
+            maximum = scrollbar.maximum()
+            position = maximum // 2
+            scrollbar.setValue(position)
+            ranges = QSignalSpy(scrollbar.rangeChanged)
+            page.result.set_items([f"New candidate {index}" for index in range(11)])
+            qtbot.waitUntil(lambda bar=scrollbar, limit=maximum: bar.maximum() < limit)
+            assert all(ranges.at(index)[1] > 0 for index in range(ranges.count()))
+            assert scrollbar.value() == position
+            assert scroll.viewport().width() == width
     finally:
         page.shutdown()
 

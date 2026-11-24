@@ -38,12 +38,12 @@ def test_limits_count_complete_sessions_even_with_interleaved_tools(tmp_path):
     store.add_history("input", "second", session_id="dictation")
     latest = store.list_history(1)
     assert len(latest) == 1
-    assert latest[0]["id"] == first
-    assert latest[0]["source_text"] == "first second"
-    assert latest[0]["segment_count"] == 2
+    assert latest[0]["id"] == standalone
     all_entries = store.list_history(2)
-    assert [entry["id"] for entry in all_entries] == [first, standalone]
-    assert all_entries[1]["source_text"] == "  original text\n"
+    assert [entry["id"] for entry in all_entries] == [standalone, first]
+    assert all_entries[0]["source_text"] == "  original text\n"
+    assert all_entries[1]["source_text"] == "first second"
+    assert all_entries[1]["segment_count"] == 2
     store.close()
 
 
@@ -101,6 +101,7 @@ def test_history_session_selection_stays_on_same_entry_when_more_chunks_arrive(q
     store.add_history("output", "second", "two", session_id="captions")
     page.set_entries(store.list_history())
     assert page.table.rowCount() == 2
+    assert page.table.currentRow() == 1
     assert page.visible_entries[page.table.currentRow()]["id"] == first
     assert page.detail.text.toPlainText() == "first second"
     assert page.translation.text.toPlainText() == "one two"
