@@ -6,6 +6,7 @@ from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QSplitter, QVBoxLayout, 
 from .audio_activity import AudioActivity
 from .common import button, label, language_value
 from .continuous_pane import ContinuousPane
+from .copy_button import CopyButton
 from .dictation_entries import DictationEntries
 from .icons import icon, icon_button
 from .language_selectors import (
@@ -41,7 +42,25 @@ class CapturePage(QWidget):
         heading = QHBoxLayout()
         title = label("Dictate" if is_input else "Captions")
         title.setObjectName("title")
-        heading.addWidget(title, 1)
+        heading.addWidget(title)
+        self.clear_button = icon_button("clear", "Clear transcript")
+        self.clear_button.clicked.connect(self.clear)
+        self.copy_all_button = None
+        if is_input:
+            self.copy_all_button = CopyButton(
+                "Copy all dictation text", lambda: self.results.toPlainText(), label="Copy all"
+            )
+            heading.addWidget(self.clear_button)
+            heading.addWidget(self.copy_all_button)
+        heading.addStretch()
+        self.start_button = button("Start dictation" if is_input else "Start captions", True)
+        self.start_button.clicked.connect(lambda: self.capture_requested.emit(self.chunked()))
+        self.stop_button = button("Stop dictation" if is_input else "Stop captions", True)
+        self.stop_button.clicked.connect(self.stop_requested)
+        self.stop_button.hide()
+        self.stop_button.setEnabled(False)
+        heading.addWidget(self.start_button)
+        heading.addWidget(self.stop_button)
         if not is_input:
             self.show_overlay = button("Float")
             self.show_overlay.setObjectName("quiet")
@@ -90,19 +109,10 @@ class CapturePage(QWidget):
         self.actions_row = QWidget()
         actions = QHBoxLayout(self.actions_row)
         actions.setContentsMargins(0, 0, 0, 0)
-        self.clear_button = icon_button("clear", "Clear transcript")
-        self.clear_button.clicked.connect(self.clear)
-        actions.addWidget(self.clear_button)
+        if not is_input:
+            actions.addWidget(self.clear_button)
         actions.addStretch()
         actions.addWidget(self.level)
-        self.start_button = button("Start dictation" if is_input else "Start captions", True)
-        self.start_button.clicked.connect(lambda: self.capture_requested.emit(self.chunked()))
-        self.stop_button = button("Stop dictation" if is_input else "Stop captions", True)
-        self.stop_button.clicked.connect(self.stop_requested)
-        self.stop_button.hide()
-        self.stop_button.setEnabled(False)
-        heading.insertWidget(1, self.start_button)
-        heading.insertWidget(2, self.stop_button)
         layout.insertWidget(1, self.actions_row)
         self.results.content_changed.connect(self._update_actions)
         if self.translations:
@@ -129,7 +139,11 @@ class CapturePage(QWidget):
         has_text = bool(self.results.toPlainText().strip() or
                         (self.translations and self.translations.toPlainText().strip()))
         self.clear_button.setVisible(has_text)
-        self.actions_row.setVisible(has_text or self.recording)
+        if self.copy_all_button is not None:
+            self.copy_all_button.setVisible(has_text)
+            if not has_text:
+                self.copy_all_button.reset_feedback()
+        self.actions_row.setVisible(self.recording or (self.mode == "output" and has_text))
 
     def set_recording(self, active):
         self.set_capture_state("recording" if active else "idle")

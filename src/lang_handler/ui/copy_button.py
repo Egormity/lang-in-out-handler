@@ -7,12 +7,16 @@ from .icons import icon
 
 
 class CopyButton(QPushButton):
-    def __init__(self, description, text_provider):
-        super().__init__()
+    def __init__(self, description, text_provider, *, label=""):
+        super().__init__(label)
         self.description = description
         self.text_provider = text_provider
-        self.setObjectName("iconButton")
-        self.setFixedSize(36, 36)
+        if label:
+            self.setObjectName("quiet")
+            self.setFixedHeight(36)
+        else:
+            self.setObjectName("iconButton")
+            self.setFixedSize(36, 36)
         self.setIconSize(QSize(18, 18))
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.timer = QTimer(self)
@@ -35,6 +39,5 @@ class CopyButton(QPushButton):
     def reset_feedback(self):
         self.timer.stop()
         self.setIcon(icon("copy"))
-        self.setText("")
         self.setToolTip(self.description)
         self.setAccessibleName(self.description)

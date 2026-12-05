@@ -3,9 +3,37 @@
 from PySide6.QtTest import QSignalSpy
 
 from lang_handler.settings import Settings
+from lang_handler.ui.capture_page import CapturePage
 from lang_handler.ui.continuous_pane import ContinuousPane
 from lang_handler.ui.dictation_entries import DictationEntries
 from lang_handler.ui.main_window import MainWindow
+
+
+def test_dictate_header_copies_all_chunks_in_recording_order(qtbot, qapp):
+    page = CapturePage("input", Settings())
+    qtbot.addWidget(page)
+    page.resize(720, 550)
+    page.show()
+    assert page.copy_all_button.isHidden()
+    assert page.clear_button.isHidden()
+
+    page.results.append("First chunk", segment_id=1)
+    page.results.append("Second chunk", segment_id=2)
+    page.results.revise(1, "Revised first chunk")
+    qtbot.waitUntil(page.copy_all_button.isVisible)
+    qtbot.waitUntil(lambda: page.copy_all_button.geometry().center().y()
+                    == page.start_button.geometry().center().y())
+    assert page.clear_button.geometry().center().y() == page.start_button.geometry().center().y()
+    assert page.actions_row.isHidden()
+    page.results.entries[-1].text.selectAll()
+    page.copy_all_button.click()
+    assert qapp.clipboard().text() == "Revised first chunk\nSecond chunk"
+    assert page.copy_all_button.text() == "Copy all"
+
+    page.clear_button.click()
+    assert page.results.toPlainText() == ""
+    assert page.clear_button.isHidden()
+    assert page.copy_all_button.isHidden()
 
 
 def test_dictation_keeps_each_recognition_separate_while_captions_flow(qtbot, qapp):
